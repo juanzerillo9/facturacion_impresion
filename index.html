@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Comprobante</title>
+  <style>
+    :root {
+      --paper-width: 58mm; /* ancho típico FK58 */
+      --font-size: 12px;   /* cómodo para 58mm */
+      --line: 1px dashed #000;
+    }
+
+    * { box-sizing: border-box; }
+    body { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+
+    /* --- Editor (solo pantalla) --- */
+    .editor {
+      max-width: 900px;
+      margin: 24px auto;
+      padding: 16px;
+      border: 1px solid #e5e7eb;
+      border-radius: 12px;
+      background: #fafafa;
+    }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+    .row.single { grid-template-columns: 1fr; }
+    label { font-size: 12px; color: #111; }
+    input[type="text"], input[type="date"], input[type="number"], input[type="url"], textarea {
+      width: 100%; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; font-size: 14px;
+    }
+    input[type="file"] { font-size: 12px; }
+
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { padding: 6px; border-bottom: 1px dashed #d1d5db; font-size: 13px; }
+    th { text-align: left; color: #374151; }
+    td.price, th.price { text-align: right; width: 160px; }
+
+    .actions { display: flex; gap: 10px; margin-top: 16px; }
+    button { cursor: pointer; padding: 10px 14px; border: 0; border-radius: 10px; background: #111827; color: #fff; font-weight: 700; }
+    button.secondary { background: #6b7280; }
+    button.warn { background: #b91c1c; }
+
+    .hint { font-size: 12px; color: #6b7280; margin-top: 6px; }
+
+    /* --- Ticket imprimible --- */
+    .ticket-wrap { width: var(--paper-width); margin: 24px auto; padding: 0; }
+    #ticket {
+      width: var(--paper-width);
+      color: #000; background: #fff;
+      font-size: var(--font-size);
+      line-height: 1.35;
+      padding: 8px 6px; /* márgenes pequeños compatibles */
+    }
+    #ticket .center { text-align: center; }
+    #ticket .right  { text-align: right; }
+    #ticket .muted  { color: #111; opacity: .85; }
+
+    #ticket .logo { width: 48mm; max-width: 100%; margin: 0 auto 4px; display: block; }
+    #ticket h1 { font-size: 1.05rem; margin: 0 0 4px; text-transform: uppercase; letter-spacing: .5px; text-align: center; }
+    #ticket .hr { border-top: var(--line); margin: 6px 0; }
+
+    #ticket .kv { display: flex; justify-content: space-between; gap: 8px; }
+
+    #ticket table { width: 100%; border-collapse: collapse; }
+    #ticket th, #ticket td { padding: 2px 0; border: 0; }
+    #ticket th { text-align: left; font-weight: 700; }
+    #ticket td.right { text-align: right; }
+
+    #ticket .total-row td { border-top: 1px dashed #000; padding-top: 4px; font-weight: 700; }
+    #ticket .footer { margin-top: 8px; text-align: center; }
+
+    /* --- Modo impresión --- */
+    @page { size: var(--paper-width) auto; margin: 0; }
+    @media print {
+      body { margin: 0; }
+      .editor { display: none !important; }
+      .ticket-wrap { margin: 0; }
+      #ticket { padding: 6px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ====== PANEL DE EDICIÓN (no se imprime) ====== -->
+  <div class="editor" id="editor">
+    <h2>Factura simple para impresora térmica 58mm</h2>
+
+    <div class="row">
+      <div>
+        <label>Cliente</label>
+        <input type="text" id="cliente" placeholder="Nombre del cliente" />
+      </div>
+      <div>
+        <label>Fecha</label>
+        <input type="date" id="fecha" />
+      </div>
+    </div>
+
+    <div class="row">
+      <div>
+        <label>Logo (subí una imagen)</label>
+        <input type="file" id="logoFile" accept="image/*" />
+        <div class="hint">Se ajusta automáticamente al ancho (~48mm).</div>
+      </div>
+      <div>
+        <label>Encabezado (opcional)</label>
+        <input type="text" id="encabezado" placeholder="Ej.: Mi Comercio SRL – CUIT 30-00000000-0" />
+      </div>
+    </div>
+
+    <h3>Productos</h3>
+    <table id="tablaItems">
+      <thead>
+        <tr>
+          <th style="width:60%">Descripción</th>
+          <th class="price">Precio</th>
+          <th style="width:80px"></th>
+        </tr>
+      </thead>
+      <tbody id="itemsBody"></tbody>
+    </table>
+
+    <div class="actions">
+      <button id="addItem">+ Agregar producto</button>
+      <button class="secondary" id="clearItems">Vaciar lista</button>
+      <button class="warn" id="resetAll">Resetear todo</button>
+      <button id="printBtn" title="Prepara y abre el diálogo de impresión">🖨️ Imprimir</button>
+    </div>
+
+    <div class="hint">
+      Consejo: en el cuadro de impresión, elegí la impresora <b>Elitronic FK58</b>, tamaño de papel <b>58mm</b> (o "Roll 58mm") y márgenes <b>Sin márgenes</b>.
+    </div>
+  </div>
+
+  <!-- ====== TICKET IMPRIMIBLE ====== -->
+  <div class="ticket-wrap">
+    <div id="ticket">
+      <img id="ticketLogo" class="logo" alt="Logo" style="display:none"/>
+      <h1>FACTURA</h1>
+      <div id="ticketHeader" class="center muted"></div>
+
+      <div class="hr"></div>
+      <div class="kv"><span>Cliente:</span><span id="tCliente" class="right"></span></div>
+      <div class="kv"><span>Fecha:</span><span id="tFecha" class="right"></span></div>
+      <div class="hr"></div>
+
+      <table id="ticketItems"></table>
+
+      <table style="margin-top:6px; width:100%">
+        <tr class="total-row"><td><b>Total</b></td><td class="right" id="tTotal">$ 0,00</td></tr>
+      </table>
+
+      <div class="footer muted">
+        ¡Gracias por su compra!
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // -------- Utilidades --------
+    const $ = (sel) => document.querySelector(sel);
+    const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+    const formatMoney = (n) => {
+      const v = Number(n || 0);
+      return v.toLocaleString('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2 });
+    };
+
+    const parseMoneyInput = (s) => {
+      if (typeof s !== 'string') return Number(s) || 0;
+      // Aceptar coma o punto como decimal
+      s = s.replace(/\./g, '').replace(',', '.');
+      return Number(s) || 0;
+    };
+
+    // -------- Estado --------
+    const state = {
+      logoDataUrl: null,
+      items: [],
+    };
+
+    // -------- Items (editor) --------
+    const itemsBody = $('#itemsBody');
+
+    function addItemRow(desc = '', price = '') {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><input type="text" class="desc" placeholder="Ej.: Producto A" value="${desc}"></td>
+        <td class="price"><input type="text" class="priceInput" placeholder="0,00" value="${price}"></td>
+        <td><button class="secondary del">Quitar</button></td>
+      `;
+      itemsBody.appendChild(tr);
+      tr.querySelector('.del').addEventListener('click', () => { tr.remove(); syncTicket(); });
+      tr.querySelector('.desc').addEventListener('input', syncTicket);
+      tr.querySelector('.priceInput').addEventListener('input', syncTicket);
+    }
+
+    function readItems() {
+      return $$('#itemsBody tr').map(tr => {
+        const desc = tr.querySelector('.desc').value.trim();
+        const priceStr = tr.querySelector('.priceInput').value.trim();
+        const price = parseMoneyInput(priceStr);
+        return { desc, price };
+      }).filter(it => it.desc || it.price);
+    }
+
+    // -------- Sincronizar ticket --------
+    function syncTicket() {
+      // Encabezado y cabecera
+      const cliente = $('#cliente').value.trim();
+      const fecha = $('#fecha').value;
+      const encabezado = $('#encabezado').value.trim();
+      $('#tCliente').textContent = cliente || '-';
+      $('#tFecha').textContent = fecha ? new Date(fecha + 'T00:00:00').toLocaleDateString('es-AR') : new Date().toLocaleDateString('es-AR');
+      $('#ticketHeader').textContent = encabezado || '';
+
+      // Items
+      const items = readItems();
+      state.items = items;
+      const tbody = $('#ticketItems');
+      tbody.innerHTML = '';
+      let total = 0;
+      items.forEach(it => {
+        total += it.price;
+        const tr = document.createElement('tr');
+        const desc = document.createElement('td');
+        const price = document.createElement('td');
+        desc.textContent = it.desc || '-';
+        price.textContent = formatMoney(it.price);
+        price.className = 'right';
+        tr.appendChild(desc); tr.appendChild(price);
+        tbody.appendChild(tr);
+      });
+      $('#tTotal').textContent = formatMoney(total);
+    }
+
+    // -------- Logo --------
+    $('#logoFile').addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) { state.logoDataUrl = null; $('#ticketLogo').style.display = 'none'; return; }
+      const reader = new FileReader();
+      reader.onload = () => {
+        state.logoDataUrl = reader.result;
+        const img = $('#ticketLogo');
+        img.src = state.logoDataUrl;
+        img.style.display = 'block';
+      };
+      reader.readAsDataURL(file);
+    });
+
+    // -------- Botones --------
+    $('#addItem').addEventListener('click', () => { addItemRow(); });
+    $('#clearItems').addEventListener('click', () => { itemsBody.innerHTML = ''; syncTicket(); });
+    $('#resetAll').addEventListener('click', () => {
+      $('#cliente').value = '';
+      $('#encabezado').value = '';
+      $('#fecha').valueAsDate = new Date();
+      itemsBody.innerHTML = '';
+      addItemRow('Producto A', '1000');
+      addItemRow('Producto B', '2500.50');
+      const img = $('#ticketLogo'); img.src = ''; img.style.display = 'none';
+      state.logoDataUrl = null;
+      syncTicket();
+    });
+
+    $('#printBtn').addEventListener('click', () => {
+      syncTicket();
+      // Pequeño delay para asegurar reflow antes de imprimir
+      setTimeout(() => window.print(), 50);
+    });
+
+    // Inputs que afectan el ticket
+    $('#cliente').addEventListener('input', syncTicket);
+    $('#encabezado').addEventListener('input', syncTicket);
+    $('#fecha').addEventListener('change', syncTicket);
+
+    // -------- Init --------
+    (function init() {
+      // Fecha por defecto: hoy
+      const today = new Date();
+      const yyyy = today.getFullYear();
+      const mm = String(today.getMonth() + 1).padStart(2, '0');
+      const dd = String(today.getDate()).padStart(2, '0');
+      $('#fecha').value = `${yyyy}-${mm}-${dd}`;
+
+      // Fila demo
+      addItemRow('Producto A', '1000');
+      addItemRow('Producto B', '2500.50');
+      syncTicket();
+    })();
+  </script>
+</body>
+</html>
